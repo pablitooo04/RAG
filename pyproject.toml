@@ -4,4 +4,11 @@ version = "0.1.0"
 description = "AI project"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "pydantic",
+    "fire",
+    "tqdm",
+    "bm25s",
+    "mypy",
+    "langchain-text-splitters>=1.1.2",
+]
