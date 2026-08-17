@@ -22,13 +22,10 @@ def find_files_to_chunk(repo_path: str) -> list[str]:
         OSError: If a file cannot be accessed while checking its metadata.
     """
     repo = Path(repo_path)
-    excluded_dirs = {"__pycache__", ".git", "tests", "build", "dist", ".venv"}
 
     files = []
     for path in repo.rglob("*"):
         if path.suffix not in (".py", ".md", ".txt"):
-            continue
-        if any(part in excluded_dirs for part in path.parts):
             continue
         if path.stat().st_size == 0:
             continue

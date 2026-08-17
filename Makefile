@@ -20,6 +20,8 @@ clean:
 	find . -type d -name "__pycache__" -exec rm -r {} +
 	rm -rf .mypy_cache .pytest_cache
 	rm -rf $(VENV)
+	rm -rf data/processed
+	rm -rf data/raw/vllm-0.10.1
 	@echo Project successfully clean !
 
 lint: install

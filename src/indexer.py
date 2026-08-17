@@ -36,10 +36,8 @@ class Indexer:
 
         self.index_dir.mkdir(parents=True, exist_ok=True)
 
-        # Sauvegarde l'index BM25 lui-même
         self.retriever.save(str(self.index_dir / "bm25_index"))
 
-        # Sauvegarde les métadonnées des chunks (pour retrouver file_path, etc.)
         chunks_path = self.index_dir / "chunks" / "chunks.json"
         chunks_path.parent.mkdir(parents=True, exist_ok=True)
         with open(chunks_path, "w", encoding="utf-8") as f:
