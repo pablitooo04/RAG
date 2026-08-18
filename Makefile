@@ -13,6 +13,11 @@ install:
 run: install
 	uv run python main.py
 
+extract:
+	mkdir -p data
+	mkdir -p data/raw
+	unzip -n zip/vllm-0.10.1.zip -d data/raw
+
 debug:
 	uv run python -m pdb main.py
 
@@ -20,8 +25,7 @@ clean:
 	find . -type d -name "__pycache__" -exec rm -r {} +
 	rm -rf .mypy_cache .pytest_cache
 	rm -rf $(VENV)
-	rm -rf data/processed
-	rm -rf data/raw/vllm-0.10.1
+	rm -rf data
 	@echo Project successfully clean !
 
 lint: install
