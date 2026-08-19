@@ -1,5 +1,8 @@
 from search import Search
 
+import json
+
+
 def compute_overlap_ratio(
     retrieved: dict[str, object],
     correct: dict[str, object],
@@ -36,6 +39,7 @@ def compute_overlap_ratio(
 
     return intersection_length / correct_length
 
+
 def is_source_found(
     correct_source: dict[str, object],
     retrieved_sources: list[dict[str, object]]
@@ -54,6 +58,7 @@ def is_source_found(
         if compute_overlap_ratio(retrieved, correct_source) >= 0.05:
             return True
     return False
+
 
 def compute_recall(
     correct_sources: list[dict[str, object]],
@@ -84,7 +89,6 @@ def compute_recall(
     )
     return found / len(correct_sources)
 
-import json
 
 def load_dataset(dataset_path: str) -> list[dict[str, object]]:
     """Load a dataset of answered questions.
@@ -102,6 +106,7 @@ def load_dataset(dataset_path: str) -> list[dict[str, object]]:
     with open(dataset_path, encoding="utf-8") as f:
         data = json.load(f)
     return data["rag_questions"]
+
 
 def evaluate_dataset(
     dataset_path: str,
@@ -134,6 +139,7 @@ def evaluate_dataset(
 
     return {k: sum(v) / len(v) for k, v in scores.items()}
 
+
 def find_rank_of_correct_answer(
     correct_sources: list[dict[str, object]],
     retrieved_sources: list[dict[str, object]],
@@ -142,7 +148,8 @@ def find_rank_of_correct_answer(
     """Find the rank (1-indexed) at which a correct source is first found.
 
     Returns:
-        The rank of the first match, or None if never found in retrieved_sources.
+        The rank of the first match,
+        or None if never found in retrieved_sources.
     """
     for rank, retrieved in enumerate(retrieved_sources, start=1):
         for correct in correct_sources:
@@ -155,7 +162,7 @@ if __name__ == "__main__":
     searcher = Search()
     searcher.load()
 
-    results = evaluate_dataset("data/datasets/AnsweredQuestions/dataset_docs_private.json", searcher)
+    results = evaluate_dataset("data/datasets/AnsweredQuestions/dataset_docs_private.json", searcher) # Noqa
 
     print("Evaluation Results")
     print("=" * 40)

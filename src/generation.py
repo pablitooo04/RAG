@@ -1,79 +1,81 @@
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from search import Search
-
-MODEL_NAME = "Qwen/Qwen3-0.6B"
-SYSTEM_PROMPT = "Answer the question using ONLY the provided context. Be concise."
 
 
-def load_model():
-    """Load the Qwen3-0.6B tokenizer and model.
+class Generator:
+    """Generate context-grounded answers using Qwen3-0.6B."""
 
-    Returns:
-        A tuple of (tokenizer, model).
-    """
-    print("Loading tokenizer...")
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-
-    print("Loading model...")
-    model = AutoModelForCausalLM.from_pretrained(MODEL_NAME)
-
-    return tokenizer, model
-
-
-def generate(tokenizer, model, question: str, chunk: str, max_new_tokens: int = 200) -> str:
-    """Generate an answer grounded in the retrieved context.
-
-    Args:
-        tokenizer: The loaded tokenizer.
-        model: The loaded model.
-        question: The user's question.
-        chunk: The retrieved context to ground the answer in.
-        max_new_tokens: Maximum number of tokens to generate.
-
-    Returns:
-        The generated answer text (without the prompt).
-    """
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": f"Context:\n{chunk}\n\nQuestion: {question}"},
-    ]
-    text = tokenizer.apply_chat_template(
-        messages, tokenize=False, add_generation_prompt=True
+    SYSTEM_PROMPT = (
+        "Answer the question using ONLY the provided context. "
+        "Be concise and self-contained. "
+        "At the end of your answer, cite the EXACT"
+        "absolute source file path(s) given "
+        "in the [Source: ...] markers below. "
     )
-    inputs = tokenizer(text, return_tensors="pt")
-    outputs = model.generate(**inputs, max_new_tokens=max_new_tokens)
-    generated_ids = outputs[0][inputs["input_ids"].shape[1]:]
-    return tokenizer.decode(generated_ids, skip_special_tokens=True)
 
-def extract_final_answer(generated_text: str) -> str:
-    """Strip the reasoning block from Qwen3's output, keeping only the answer.
+    def __init__(self, model_name: str = "Qwen/Qwen3-0.6B"):
+        """Load the tokenizer and model.
 
-    Args:
-        generated_text: The raw generated text, possibly containing a
-            <think>...</think> reasoning block.
+        Args:
+            model_name: The HuggingFace model identifier to load.
+        """
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+        self.model = AutoModelForCausalLM.from_pretrained(model_name)
 
-    Returns:
-        The final answer text, with any reasoning block removed.
-    """
-    if "</think>" in generated_text:
-        return generated_text.split("</think>")[-1].strip()
-    return generated_text.strip()
+    def _build_context(self, sources: list[dict]) -> str:
+        """Format multiple retrieved sources into a single context block.
 
-if __name__ == "__main__":
-    tokenizer, model = load_model()
-    question = "Who are the sponsors of the vLLM community?"
+        Args:
+            sources: List of retrieved source dicts.
 
-    print("=== SEARCHER ===")
-    searcher = Search()
-    searcher.load()
+        Returns:
+            A formatted string listing each source and its content.
+        """
 
-    result = searcher.search(question, k=1)
-    print("=== CHUNK RÉCUPÉRÉ ===")
-    print(f"File: {result[0]['file_path']}")
-    print(result[0]["content"])
-    print()
+        parts = []
+        for i, s in enumerate(sources, start=1):
+            parts.append(f"[Source: {s['file_path']}]\n{s['content']}")
+        return "\n\n".join(parts)
 
-    generated = generate(tokenizer, model, question, result[0]["content"], max_new_tokens=1000)
-    generated = extract_final_answer(generated)
-    print("=== RÉPONSE GÉNÉRÉE ===")
-    print(generated)
+    def _extract_final_answer(self, generated_text: str) -> str:
+        """Strip the reasoning block from Qwen3's output.
+
+        Args:
+            generated_text: The raw generated text, possibly containing a
+                <think>...</think> reasoning block.
+
+        Returns:
+            The final answer text, with any reasoning block removed.
+        """
+        if "</think>" in generated_text:
+            return generated_text.split("</think>")[-1].strip()
+        return generated_text.strip()
+
+    def answer(
+        self,
+        question: str,
+        sources: list[dict],
+        max_new_tokens: int = 1000
+    ) -> str:
+        """Generate an answer to a question grounded in retrieved sources.
+
+        Args:
+            question: The user's question.
+            sources: List of retrieved source dicts
+            max_new_tokens: Maximum number of tokens to generate.
+
+        Returns:
+            The generated answer text, cleaned of any reasoning block.
+        """
+        context = self._build_context(sources)
+        messages = [
+            {"role": "system", "content": self.SYSTEM_PROMPT},
+            {"role": "user", "content": f"{context}\n\nQuestion: {question}"},
+        ]
+        text = self.tokenizer.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True
+        )
+        inputs = self.tokenizer(text, return_tensors="pt")
+        outputs = self.model.generate(**inputs, max_new_tokens=max_new_tokens)
+        generated_ids = outputs[0][inputs["input_ids"].shape[1]:]
+        raw = self.tokenizer.decode(generated_ids, skip_special_tokens=True)
+        return self._extract_final_answer(raw)

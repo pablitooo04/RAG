@@ -9,7 +9,10 @@ from chunker import get_all_chunks
 class Indexer:
     """Build and persist a BM25 index over a repository's chunks."""
 
-    def __init__(self, repository_path: str, index_dir: str = "data/processed"):
+    def __init__(
+        self, repository_path: str,
+        index_dir: str = "data/processed"
+    ):
         """Initialize the indexer.
 
         Args:

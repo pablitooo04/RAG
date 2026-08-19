@@ -27,16 +27,22 @@ class Search:
         chunks_path = self.index_dir / "chunks" / "chunks.json"
 
         if not bm25_path.exists():
-            raise FileNotFoundError(f"Index not found at {bm25_path}. Run indexing first.")
+            raise FileNotFoundError(
+                f"Index not found at {bm25_path}. ",
+                "Run indexing first.")
         if not chunks_path.exists():
-            raise FileNotFoundError(f"Chunks not found at {chunks_path}. Run indexing first.")
+            raise FileNotFoundError(
+                f"Chunks not found at {chunks_path}. ",
+                "Run indexing first."
+            )
 
         self.retriever = bm25s.BM25.load(str(bm25_path), load_corpus=False)
         with open(chunks_path, encoding="utf-8") as f:
             self.chunks = json.load(f)
 
     def tokenize_query(self, query: str):
-        """Tokenize a search query the same way the corpus was tokenized.
+        """Tokenize a search query the same way the
+        corpus was tokenized.
 
         Args:
             query: The natural language query.
@@ -81,12 +87,3 @@ class Search:
             )
 
         return results
-
-
-if __name__ == "__main__":
-    searcher = Search()
-    searcher.load()
-    results = searcher.search("How to configure OpenAI server?", k=5)
-
-    for r in results:
-        print(r["file_path"], r["first_character_index"], r["last_character_index"], r["score"])

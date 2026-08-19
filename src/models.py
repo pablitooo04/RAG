@@ -58,6 +58,7 @@ class StudentSearchResultsAndAnswer(StudentSearchResults):
 
     search_results: List[MinimalAnswer]
 
+
 if __name__ == "__main__":
     source = MinimalSource(
         file_path="vllm/entrypoints/openai/api_server.py",

@@ -9,8 +9,8 @@ from langchain_text_splitters import (
 def find_files_to_chunk(repo_path: str) -> list[str]:
     """Return the list of files to chunk.
 
-    Only non-empty Python, Markdown and text files are returned. Files inside
-    excluded directories are ignored.
+    Only non-empty Python, Markdown and text files
+    are returned. Files inside excluded directories are ignored.
 
     Args:
         repo_path: Path to the repository.
@@ -19,7 +19,8 @@ def find_files_to_chunk(repo_path: str) -> list[str]:
         A list of file paths to chunk.
 
     Raises:
-        OSError: If a file cannot be accessed while checking its metadata.
+        OSError: If a file cannot be accessed while
+        checking its metadata.
     """
     repo = Path(repo_path)
 
@@ -87,7 +88,8 @@ class Chunker:
         """Compute the character positions of each chunk.
 
         Returns:
-            A list of dictionaries containing the file path, chunk content and
+            A list of dictionaries containing
+            the file path, chunk content and
             character offsets.
         """
         results = []
@@ -127,18 +129,20 @@ class Chunker:
         """
         return self.results
 
+
 def get_all_chunks(repository_path: str) -> list[dict[str, object]]:
     """Extract chunks from all supported files in a repository.
 
-    Each supported file is read, split into chunks, and its chunk metadata is
-    collected into a single list. Files that cannot be read are skipped.
+    Each supported file is read, split into chunks,
+    and its chunk metadata is collected into a single list.
+    Files that cannot be read are skipped.
 
     Args:
         repository_path: Path to the repository to process.
 
     Returns:
-        A list of dictionaries containing the metadata and content of every
-        extracted chunk.
+        A list of dictionaries containing the metadata and
+        content of every extracted chunk.
     """
     files: list[str] = find_files_to_chunk(repository_path)
     processed: int = 0
@@ -153,12 +157,8 @@ def get_all_chunks(repository_path: str) -> list[dict[str, object]]:
         else:
             processed += 1
 
-    print(f"Processed {processed}/{len(files)} files for {len(chunks)} chunks")
+    print(
+        f"Processed {processed}/{len(files)} "
+        f"files for {len(chunks)} chunks"
+    )
     return chunks
-
-# === TEST ===
-
-if __name__ == "__main__":
-    repo = "data/raw/vllm-0.10.1/"
-
-    get_all_chunks(repo)
