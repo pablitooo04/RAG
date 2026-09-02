@@ -1,4 +1,6 @@
 import fire
+import json
+from tqdm import tqdm
 
 from indexer import Indexer
 from search import Search
@@ -107,6 +109,92 @@ class Cli:
                 f"(score={r['score']:.3f})"
             )
 
+    def search_dataset(
+        self,
+        dataset_path: str,
+        k: int = 10,
+        save_directory: str = "data/output/search_results",
+    ) -> None:
+        """Run search over every question in a dataset and save the results.
+
+        Args:
+            dataset_path: Path to the dataset JSON file (answered or unanswered).
+            k: Number of top results to return per question.
+            save_directory: Directory where results will be saved.
+        """
+        dataset_path = str(dataset_path)
+        save_directory = str(save_directory)
+
+        if not Path(dataset_path).exists():
+            print(f"ERROR: dataset_path '{dataset_path}' does not exist")
+            return
+
+        try:
+            k = int(k)
+        except (TypeError, ValueError):
+            print("ERROR: k must be an integer")
+            return
+
+        if k <= 0:
+            print("ERROR: k must be a positive integer")
+            return
+
+        try:
+            with open(dataset_path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"ERROR: Failed to load dataset — {e}")
+            return
+
+        questions = data.get("rag_questions", [])
+        if not questions:
+            print("ERROR: No questions found in dataset")
+            return
+
+        searcher = Search()
+        try:
+            searcher.load()
+        except FileNotFoundError as e:
+            print(f"ERROR: {e}")
+            return
+
+        search_results = []
+        for question in tqdm(questions, desc="Searching"):
+            try:
+                retrieved = searcher.search(question["question"], k=k)
+            except Exception as e:
+                print(f"WARNING: Search failed for question {question.get('question_id', '?')} — {e}")
+                continue
+
+            search_results.append(
+                {
+                    "question_id": question["question_id"],
+                    "question": question["question"],
+                    "retrieved_sources": [
+                        {
+                            "file_path": r["file_path"],
+                            "first_character_index": r["first_character_index"],
+                            "last_character_index": r["last_character_index"],
+                        }
+                        for r in retrieved
+                    ],
+                }
+            )
+
+        output = {"search_results": search_results, "k": k}
+
+        Path(save_directory).mkdir(parents=True, exist_ok=True)
+        output_filename = Path(dataset_path).name
+        output_path = Path(save_directory) / output_filename
+
+        try:
+            with open(output_path, "w", encoding="utf-8") as f:
+                json.dump(output, f, ensure_ascii=False, indent=2)
+        except OSError as e:
+            print(f"ERROR: Failed to save results — {e}")
+            return
+
+        print(f"Saved student_search_results to {output_path}")
 
 if __name__ == "__main__":
     fire.Fire(Cli)
