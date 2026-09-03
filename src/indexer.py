@@ -3,7 +3,7 @@ from pathlib import Path
 
 import bm25s
 
-from chunker import get_all_chunks
+from .chunker import get_all_chunks
 
 
 class Indexer:

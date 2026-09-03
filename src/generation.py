@@ -7,12 +7,11 @@ class Generator:
     SYSTEM_PROMPT = (
         "Answer the question using ONLY the provided context. "
         "Be concise and self-contained. "
-        "At the end of your answer, cite the EXACT"
-        "absolute source file path(s) given "
-        "in the [Source: ...] markers below. "
+        "Do not mention file paths, 'Source', or any reference markers in your answer — "
+        "just answer the question naturally using the information given."
     )
 
-    def __init__(self, model_name: str = "Qwen/Qwen3-0.6B"):
+    def __init__(self, model_name: str = "Qwen/Qwen3-0.6B") -> None:
         """Load the tokenizer and model.
 
         Args:
@@ -36,35 +35,17 @@ class Generator:
             parts.append(f"[Source: {s['file_path']}]\n{s['content']}")
         return "\n\n".join(parts)
 
-    def _extract_final_answer(self, generated_text: str) -> str:
-        """Strip the reasoning block from Qwen3's output.
 
-        Args:
-            generated_text: The raw generated text, possibly containing a
-                <think>...</think> reasoning block.
-
-        Returns:
-            The final answer text, with any reasoning block removed.
-        """
-        if "</think>" in generated_text:
-            return generated_text.split("</think>")[-1].strip()
-        return generated_text.strip()
-
-    def answer(
-        self,
-        question: str,
-        sources: list[dict],
-        max_new_tokens: int = 1000
-    ) -> str:
+    def answer(self, question: str, sources: list[dict], max_new_tokens: int = 1000) -> str:
         """Generate an answer to a question grounded in retrieved sources.
 
         Args:
             question: The user's question.
-            sources: List of retrieved source dicts
+            sources: List of retrieved source dicts.
             max_new_tokens: Maximum number of tokens to generate.
 
         Returns:
-            The generated answer text, cleaned of any reasoning block.
+            The generated answer text, with sources appended programmatically.
         """
         context = self._build_context(sources)
         messages = [
@@ -72,10 +53,12 @@ class Generator:
             {"role": "user", "content": f"{context}\n\nQuestion: {question}"},
         ]
         text = self.tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=True
         )
         inputs = self.tokenizer(text, return_tensors="pt")
         outputs = self.model.generate(**inputs, max_new_tokens=max_new_tokens)
         generated_ids = outputs[0][inputs["input_ids"].shape[1]:]
-        raw = self.tokenizer.decode(generated_ids, skip_special_tokens=True)
-        return self._extract_final_answer(raw)
+        answer = self.tokenizer.decode(generated_ids, skip_special_tokens=True)
+
+        source_list = ", ".join(s["file_path"] for s in sources)
+        return f"{answer}\n\nSource(s): {source_list}"

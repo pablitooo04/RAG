@@ -2,8 +2,9 @@ import fire
 import json
 from tqdm import tqdm
 
-from indexer import Indexer
-from search import Search
+from .indexer import Indexer
+from .generation import Generator
+from .search import Search
 
 from pathlib import Path
 
@@ -30,6 +31,7 @@ class Cli:
         if not Path(repository_path).exists():
             print(f"ERROR: repository_path '{repository_path}' does not exist")
             return
+
 
         if not Path(repository_path).is_dir():
             print(
@@ -125,8 +127,22 @@ class Cli:
         dataset_path = str(dataset_path)
         save_directory = str(save_directory)
 
+        try:
+            Path(save_directory).mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            print(f"ERROR: Cannot create save_directory — {e}")
+            return
+
+        if not dataset_path.strip():
+            print("ERROR: dataset_path cannot be empty")
+            return
+
         if not Path(dataset_path).exists():
             print(f"ERROR: dataset_path '{dataset_path}' does not exist")
+            return
+
+        if not Path(dataset_path).is_file():
+            print(f"ERROR: dataset_path '{dataset_path}' is not a file")
             return
 
         try:
@@ -160,6 +176,9 @@ class Cli:
 
         search_results = []
         for question in tqdm(questions, desc="Searching"):
+            if "question" not in question or "question_id" not in question:
+                print(f"WARNING: Skipping malformed question entry: {question}")
+                continue
             try:
                 retrieved = searcher.search(question["question"], k=k)
             except Exception as e:
@@ -183,7 +202,6 @@ class Cli:
 
         output = {"search_results": search_results, "k": k}
 
-        Path(save_directory).mkdir(parents=True, exist_ok=True)
         output_filename = Path(dataset_path).name
         output_path = Path(save_directory) / output_filename
 
@@ -196,5 +214,59 @@ class Cli:
 
         print(f"Saved student_search_results to {output_path}")
 
-if __name__ == "__main__":
-    fire.Fire(Cli)
+    def answer(self, question: str, k: int = 10, max_new_tokens: int = 1000) -> None:
+        """Answer a single question using retrieved context.
+
+        Args:
+            question: The user's question.
+            k: Number of top results to retrieve as context.
+            max_new_tokens: Maximum number of tokens to generate.
+        """
+        question = str(question)
+
+        if not question.strip():
+            print("ERROR: question cannot be empty.")
+            return
+
+        try:
+            k = int(k)
+        except (TypeError, ValueError):
+            print("ERROR: k must be an integer")
+            return
+
+        if k <= 0:
+            print("ERROR: k must be a positive integer")
+            return
+
+        searcher = Search()
+        try:
+            searcher.load()
+        except FileNotFoundError as e:
+            print(f"ERROR: {e}")
+            return
+
+        try:
+            results = searcher.search(question, k=k)
+        except Exception as e:
+            print(f"ERROR: Search failed — {e}")
+            return
+
+        if not results:
+            print("No relevant context found for this question.")
+            return
+
+        try:
+            generator = Generator()
+        except Exception as e:
+            print(f"ERROR: Failed to load model — {e}")
+            return
+
+        try:
+            response = generator.answer(question, results, max_new_tokens=max_new_tokens)
+        except Exception as e:
+            print(f"ERROR: Generation failed — {e}")
+            return
+
+        print(response)
+
+
