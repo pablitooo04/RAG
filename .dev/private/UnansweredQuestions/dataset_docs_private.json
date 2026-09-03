@@ -1,0 +1,8 @@
+{
+  "rag_questions": [
+    {
+      "question_id": "cabd7283-95cb-4b6c-a5d1-bd7e81caed48",
+      "question": "What vLLM metric tracks the number of requests currently being processed in model execution batches?"
+    }
+  ]
+}

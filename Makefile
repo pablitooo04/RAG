@@ -7,16 +7,19 @@ MYPY_FLAGS = \
 	--disallow-untyped-defs		\
 	--check-untyped-defs		\
 
+ARGS ?=
+
 install:
 	uv sync
 
 run: install
-	uv run python main.py
+	uv run python -m src $(ARGS)
 
 extract:
 	mkdir -p data
 	mkdir -p data/raw
 	unzip -n zip/vllm-0.10.1.zip -d data/raw
+	@echo Files successfully extracted in data/
 
 debug:
 	uv run python -m pdb main.py
@@ -26,6 +29,7 @@ clean:
 	rm -rf .mypy_cache .pytest_cache
 	rm -rf $(VENV)
 	rm -rf data
+	uv clean
 	@echo Project successfully clean !
 
 lint: install
