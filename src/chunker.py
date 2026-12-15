@@ -4,6 +4,7 @@ from langchain_text_splitters import (
     Language,
     RecursiveCharacterTextSplitter,
 )
+from .models import IndexedChunk
 
 
 def find_files_to_chunk(repo_path: str) -> list[str]:
@@ -38,19 +39,22 @@ def find_files_to_chunk(repo_path: str) -> list[str]:
 class Chunker:
     """Split a file into chunks and record their positions."""
 
-    def __init__(self, file_path: str):
+    def __init__(self, file_path: str, max_chunk_size: int = 2000):
         """Initialize the chunker.
 
         Args:
             file_path: Path to the file to chunk.
+            max_chunk_size: Maximum chunk size in characters.
 
         Raises:
             OSError: If the file cannot be read.
         """
         self.file_path = file_path
 
-        self.max_chunk_size = 2000
-        self.chunk_overlap = 200
+        if not 0 < max_chunk_size <= 2000:
+            raise ValueError("max_chunk_size must be between 1 and 2000")
+        self.max_chunk_size = max_chunk_size
+        self.chunk_overlap = min(200, max_chunk_size - 1)
         self.content = Path(file_path).read_text(
             encoding="utf-8",
             errors="ignore",
@@ -84,7 +88,7 @@ class Chunker:
             chunk_overlap=self.chunk_overlap,
         )
 
-    def _find_indexes(self) -> list[dict[str, object]]:
+    def _find_indexes(self) -> list[IndexedChunk]:
         """Compute the character positions of each chunk.
 
         Returns:
@@ -92,7 +96,7 @@ class Chunker:
             the file path, chunk content and
             character offsets.
         """
-        results = []
+        results: list[IndexedChunk] = []
         cursor = 0
 
         for chunk_text in self.chunks:
@@ -100,12 +104,12 @@ class Chunker:
             end = start + len(chunk_text)
 
             results.append(
-                {
-                    "file_path": self.file_path,
-                    "first_character_index": start,
-                    "last_character_index": end,
-                    "content": chunk_text,
-                }
+                IndexedChunk(
+                    file_path=self.file_path,
+                    first_character_index=start,
+                    last_character_index=end,
+                    content=chunk_text,
+                )
             )
 
             cursor = start
@@ -121,7 +125,7 @@ class Chunker:
         splitter = self._get_splitter()
         return splitter.split_text(self.content)
 
-    def get_chunks(self) -> list[dict[str, object]]:
+    def get_chunks(self) -> list[IndexedChunk]:
         """Return the computed chunks.
 
         Returns:
@@ -130,7 +134,9 @@ class Chunker:
         return self.results
 
 
-def get_all_chunks(repository_path: str) -> list[dict[str, object]]:
+def get_all_chunks(
+    repository_path: str, max_chunk_size: int = 2000
+) -> list[IndexedChunk]:
     """Extract chunks from all supported files in a repository.
 
     Each supported file is read, split into chunks,
@@ -146,11 +152,11 @@ def get_all_chunks(repository_path: str) -> list[dict[str, object]]:
     """
     files: list[str] = find_files_to_chunk(repository_path)
     processed: int = 0
-    chunks: list[dict[str, object]] = []
+    chunks: list[IndexedChunk] = []
 
     for file in files:
         try:
-            chunksfiles = Chunker(file).get_chunks()
+            chunksfiles = Chunker(file, max_chunk_size).get_chunks()
             chunks.extend(chunksfiles)
         except OSError:
             print(f"[WARNING]: {file} could not be read")

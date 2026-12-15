@@ -7,22 +7,30 @@ MYPY_FLAGS = \
 	--disallow-untyped-defs		\
 	--check-untyped-defs		\
 
-ARGS ?=
-
 install:
 	uv sync
 
 run: install
-	uv run python -m src $(ARGS)
+	uv run python -m src
+
+recall_code:
+	uv run -m src search_dataset data/datasets_public/public/UnansweredQuestions/dataset_code_public.json
+	./moulinette-ubuntu evaluate_student_search_results data/output/search_results/dataset_code_public.json --dataset_path data/datasets_public/public/AnsweredQuestions/dataset_code_public.json
+
+recall_docs:
+ 
+	uv run -m src search_dataset data/datasets_public/public/UnansweredQuestions/dataset_docs_public.json
+	./moulinette-ubuntu evaluate_student_search_results data/output/search_results/dataset_docs_public.json --dataset_path data/datasets_public/public/AnsweredQuestions/dataset_docs_public.json
 
 extract:
 	mkdir -p data
 	mkdir -p data/raw
 	unzip -n zip/vllm-0.10.1.zip -d data/raw
+	unzip -n zip/datasets_public.zip -d data/
 	@echo Files successfully extracted in data/
 
 debug:
-	uv run python -m pdb main.py
+	uv run python -m pdb src/__main__.py
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -r {} +
@@ -33,9 +41,9 @@ clean:
 	@echo Project successfully clean !
 
 lint: install
-	uv run flake8 . --exclude=$(VENV),$(DATA)
-	uv run mypy . --exclude '(^\.venv/|^data/)'
+	uv run flake8 src
+	uv run mypy src
 
 lint-strict:
-	uv run flake8 . --exclude=$(VENV),$(DATA)
-	uv run mypy . --strict --exclude '(^\.venv/|^data/)'
+	uv run flake8 src
+	uv run mypy src --strict

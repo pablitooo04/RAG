@@ -1,6 +1,9 @@
-import fire
+import fire  # type: ignore[import-untyped]
 
 from .cli import Cli
 
 if __name__ == "__main__":
-    fire.Fire(Cli)
+    try:
+        fire.Fire(Cli)
+    except Exception as err:
+        print("ERROR: An error has occured !", err)

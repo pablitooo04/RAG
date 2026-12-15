@@ -1,17 +1,17 @@
-from search import Search
+from .search import Search
 
 import json
+from typing import Any, cast
 
 
 def compute_overlap_ratio(
-    retrieved: dict[str, object],
-    correct: dict[str, object],
+    retrieved: dict[str, Any],
+    correct: dict[str, Any],
 ) -> float:
     """Compute the overlap ratio between a retrieved source and a correct one.
 
-    The ratio is the length of the character intersection divided by the
-    length of the correct (ground truth) source. Sources from different
-    files never overlap.
+    The ratio is intersection over union (IoU) of the character spans.
+    Sources from different files never overlap.
 
     Args:
         retrieved: A source with file_path, first_character_index and
@@ -33,16 +33,19 @@ def compute_overlap_ratio(
     intersection_end = min(r_end, c_end)
     intersection_length = max(0, intersection_end - intersection_start)
 
+    retrieved_length = r_end - r_start
     correct_length = c_end - c_start
-    if correct_length <= 0:
+    union_length = retrieved_length + correct_length - intersection_length
+    if union_length <= 0:
         return 0.0
 
-    return intersection_length / correct_length
+    return intersection_length / union_length
 
 
 def is_source_found(
-    correct_source: dict[str, object],
-    retrieved_sources: list[dict[str, object]]
+    correct_source: dict[str, Any],
+    retrieved_sources: list[dict[str, Any]],
+    threshold: float
 ) -> bool:
     """Check if a correct source was found among the retrieved sources.
 
@@ -55,14 +58,14 @@ def is_source_found(
         True if at least one retrieved source overlaps enough.
     """
     for retrieved in retrieved_sources:
-        if compute_overlap_ratio(retrieved, correct_source) >= 0.05:
+        if compute_overlap_ratio(retrieved, correct_source) >= threshold:
             return True
     return False
 
 
 def compute_recall(
-    correct_sources: list[dict[str, object]],
-    retrieved_sources: list[dict[str, object]],
+    correct_sources: list[dict[str, Any]],
+    retrieved_sources: list[dict[str, Any]],
     k: int,
     threshold: float = 0.05,
 ) -> float:
@@ -85,12 +88,12 @@ def compute_recall(
 
     found = sum(
         1 for c in correct_sources
-        if is_source_found(c, top_k)
+        if is_source_found(c, top_k, threshold)
     )
     return found / len(correct_sources)
 
 
-def load_dataset(dataset_path: str) -> list[dict[str, object]]:
+def load_dataset(dataset_path: str) -> list[dict[str, Any]]:
     """Load a dataset of answered questions.
 
     Args:
@@ -105,7 +108,7 @@ def load_dataset(dataset_path: str) -> list[dict[str, object]]:
     """
     with open(dataset_path, encoding="utf-8") as f:
         data = json.load(f)
-    return data["rag_questions"]
+    return cast(list[dict[str, Any]], data["rag_questions"])
 
 
 def evaluate_dataset(
@@ -131,7 +134,10 @@ def evaluate_dataset(
         query = question["question"]
         correct_sources = question["sources"]
 
-        retrieved_sources = searcher.search(query, k=max(k_values))
+        retrieved_sources = [
+            source.model_dump()
+            for source in searcher.search(query, k=max(k_values))
+        ]
 
         for k in k_values:
             recall = compute_recall(correct_sources, retrieved_sources, k)
@@ -141,8 +147,8 @@ def evaluate_dataset(
 
 
 def find_rank_of_correct_answer(
-    correct_sources: list[dict[str, object]],
-    retrieved_sources: list[dict[str, object]],
+    correct_sources: list[dict[str, Any]],
+    retrieved_sources: list[dict[str, Any]],
     threshold: float = 0.05,
 ) -> int | None:
     """Find the rank (1-indexed) at which a correct source is first found.
@@ -156,15 +162,3 @@ def find_rank_of_correct_answer(
             if compute_overlap_ratio(retrieved, correct) >= threshold:
                 return rank
     return None
-
-
-if __name__ == "__main__":
-    searcher = Search()
-    searcher.load()
-
-    results = evaluate_dataset("data/datasets/AnsweredQuestions/dataset_docs_private.json", searcher) # Noqa
-
-    print("Evaluation Results")
-    print("=" * 40)
-    for k, score in results.items():
-        print(f"Recall@{k}: {score:.3f}")

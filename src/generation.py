@@ -1,4 +1,6 @@
+import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from .models import RetrievedSource
 
 
 class Generator:
@@ -7,7 +9,8 @@ class Generator:
     SYSTEM_PROMPT = (
         "Answer the question using ONLY the provided context. "
         "Be concise and self-contained. "
-        "Do not mention file paths, 'Source', or any reference markers in your answer — "
+        "Do not mention file paths, 'Source',"
+        "or any reference markers in your answer — "
         "just answer the question naturally using the information given."
     )
 
@@ -17,31 +20,40 @@ class Generator:
         Args:
             model_name: The HuggingFace model identifier to load.
         """
+        self.device = torch.device(
+            "cuda" if torch.cuda.is_available() else "cpu"
+        )
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
-        self.model = AutoModelForCausalLM.from_pretrained(model_name)
+        model = AutoModelForCausalLM.from_pretrained(model_name)
+        self.model = model.to(self.device)  # type: ignore[arg-type]
+        print(f"Using generation device: {self.device}")
 
-    def _build_context(self, sources: list[dict]) -> str:
+    def _build_context(self, sources: list[RetrievedSource]) -> str:
         """Format multiple retrieved sources into a single context block.
 
         Args:
-            sources: List of retrieved source dicts.
+            sources: Retrieved source models, including their text.
 
         Returns:
             A formatted string listing each source and its content.
         """
 
         parts = []
-        for i, s in enumerate(sources, start=1):
-            parts.append(f"[Source: {s['file_path']}]\n{s['content']}")
+        for source in sources:
+            parts.append(f"[Source: {source.file_path}]\n{source.content}")
         return "\n\n".join(parts)
 
-
-    def answer(self, question: str, sources: list[dict], max_new_tokens: int = 1000) -> str:
+    def answer(
+        self,
+        question: str,
+        sources: list[RetrievedSource],
+        max_new_tokens: int = 1000,
+    ) -> str:
         """Generate an answer to a question grounded in retrieved sources.
 
         Args:
             question: The user's question.
-            sources: List of retrieved source dicts.
+            sources: Retrieved source models, including their text.
             max_new_tokens: Maximum number of tokens to generate.
 
         Returns:
@@ -53,12 +65,13 @@ class Generator:
             {"role": "user", "content": f"{context}\n\nQuestion: {question}"},
         ]
         text = self.tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, enable_thinking=True
+            messages, tokenize=False, add_generation_prompt=True,
+            enable_thinking=False
         )
-        inputs = self.tokenizer(text, return_tensors="pt")
+        inputs = self.tokenizer(text, return_tensors="pt").to(self.device)
         outputs = self.model.generate(**inputs, max_new_tokens=max_new_tokens)
         generated_ids = outputs[0][inputs["input_ids"].shape[1]:]
         answer = self.tokenizer.decode(generated_ids, skip_special_tokens=True)
 
-        source_list = ", ".join(s["file_path"] for s in sources)
+        source_list = ", ".join(source.file_path for source in sources)
         return f"{answer}\n\nSource(s): {source_list}"

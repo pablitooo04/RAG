@@ -1,10 +1,22 @@
-import fire
 import json
-from tqdm import tqdm
+from tqdm import tqdm  # type: ignore[import-untyped]
+from pydantic import ValidationError
 
 from .indexer import Indexer
 from .generation import Generator
 from .search import Search
+from .evaluate import compute_recall
+from .models import (
+    AnsweredQuestion,
+    MinimalAnswer,
+    MinimalSearchResults,
+    MinimalSource,
+    RagDataset,
+    RetrievedSource,
+    StudentSearchResults,
+    StudentSearchResultsAndAnswer,
+    UnansweredQuestion,
+)
 
 from pathlib import Path
 
@@ -32,7 +44,6 @@ class Cli:
             print(f"ERROR: repository_path '{repository_path}' does not exist")
             return
 
-
         if not Path(repository_path).is_dir():
             print(
                 f"ERROR: repository_path '{repository_path}' ",
@@ -45,17 +56,20 @@ class Cli:
             print("ERROR: max_chunk_size must be an integer")
             return
 
-        if max_chunk_size <= 0:
-            print("ERROR: max_chunk_size must be a positive integer")
+        if max_chunk_size <= 0 or max_chunk_size > 2000:
+            print("ERROR: max_chunk_size must be between 1 and 2000")
             return
 
         print(
             f"Indexing {repository_path}",
-            "(max_chunk_size={max_chunk_size})..."
+            f"(max_chunk_size={max_chunk_size})..."
         )
 
         try:
-            indexer = Indexer(repository_path)
+            indexer = Indexer(
+                repository_path,
+                max_chunk_size=max_chunk_size,
+            )
             indexer.build()
             indexer.save()
         except ValueError as e:
@@ -74,9 +88,9 @@ class Cli:
             query: The natural language query.
             k: Number of top results to return.
         """
-        query = str(query)
+        query = UnansweredQuestion(question=str(query)).question
 
-        if not isinstance(query, str) or not query.strip():
+        if not query.strip():
             print("ERROR: query must be a non-empty string.")
             return
 
@@ -89,6 +103,8 @@ class Cli:
         if k <= 0:
             print("ERROR: k must be a positive integer")
             return
+
+        print(f"Searching for documentation for \"{query}\"")
 
         searcher = Search()
         try:
@@ -105,10 +121,10 @@ class Cli:
 
         for i, r in enumerate(results, start=1):
             print(
-                f"#{i}: {r['file_path']} ",
-                f"[{r['first_character_index']}:",
-                f"{r['last_character_index']}] ",
-                f"(score={r['score']:.3f})"
+                f"#{i}: {r.file_path} ",
+                f"[{r.first_character_index}:",
+                f"{r.last_character_index}] ",
+                f"(score={r.score:.3f})"
             )
 
     def search_dataset(
@@ -120,7 +136,7 @@ class Cli:
         """Run search over every question in a dataset and save the results.
 
         Args:
-            dataset_path: Path to the dataset JSON file (answered or unanswered).
+            dataset_path: Path to the dataset JSON file.
             k: Number of top results to return per question.
             save_directory: Directory where results will be saved.
         """
@@ -157,12 +173,12 @@ class Cli:
 
         try:
             with open(dataset_path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError) as e:
+                dataset = RagDataset.model_validate(json.load(f))
+        except (OSError, json.JSONDecodeError, ValidationError) as e:
             print(f"ERROR: Failed to load dataset — {e}")
             return
 
-        questions = data.get("rag_questions", [])
+        questions = dataset.rag_questions
         if not questions:
             print("ERROR: No questions found in dataset")
             return
@@ -174,47 +190,47 @@ class Cli:
             print(f"ERROR: {e}")
             return
 
-        search_results = []
+        search_results: list[MinimalSearchResults] = []
         for question in tqdm(questions, desc="Searching"):
-            if "question" not in question or "question_id" not in question:
-                print(f"WARNING: Skipping malformed question entry: {question}")
-                continue
             try:
-                retrieved = searcher.search(question["question"], k=k)
+                retrieved = searcher.search(question.question, k=k)
             except Exception as e:
-                print(f"WARNING: Search failed for question {question.get('question_id', '?')} — {e}")
+                print(
+                    "WARNING: Search failed for question ",
+                    f"{question.question_id} — {e}"
+                )
                 continue
 
             search_results.append(
-                {
-                    "question_id": question["question_id"],
-                    "question": question["question"],
-                    "retrieved_sources": [
-                        {
-                            "file_path": r["file_path"],
-                            "first_character_index": r["first_character_index"],
-                            "last_character_index": r["last_character_index"],
-                        }
-                        for r in retrieved
+                MinimalSearchResults(
+                    question_id=question.question_id,
+                    question=question.question,
+                    retrieved_sources=[
+                        MinimalSource(
+                            file_path=r.file_path,
+                            first_character_index=r.first_character_index,
+                            last_character_index=r.last_character_index,
+                        ) for r in retrieved
                     ],
-                }
+                )
             )
 
-        output = {"search_results": search_results, "k": k}
+        output = StudentSearchResults(search_results=search_results, k=k)
 
         output_filename = Path(dataset_path).name
         output_path = Path(save_directory) / output_filename
 
         try:
             with open(output_path, "w", encoding="utf-8") as f:
-                json.dump(output, f, ensure_ascii=False, indent=2)
+                f.write(output.model_dump_json(indent=2))
         except OSError as e:
             print(f"ERROR: Failed to save results — {e}")
             return
 
         print(f"Saved student_search_results to {output_path}")
 
-    def answer(self, question: str, k: int = 10, max_new_tokens: int = 1000) -> None:
+    def answer(self, question: str,
+               k: int = 10, max_new_tokens: int = 1000) -> None:
         """Answer a single question using retrieved context.
 
         Args:
@@ -222,7 +238,7 @@ class Cli:
             k: Number of top results to retrieve as context.
             max_new_tokens: Maximum number of tokens to generate.
         """
-        question = str(question)
+        question = UnansweredQuestion(question=str(question)).question
 
         if not question.strip():
             print("ERROR: question cannot be empty.")
@@ -262,11 +278,165 @@ class Cli:
             return
 
         try:
-            response = generator.answer(question, results, max_new_tokens=max_new_tokens)
+            response = generator.answer(
+                question, results, max_new_tokens=max_new_tokens
+            )
         except Exception as e:
             print(f"ERROR: Generation failed — {e}")
             return
 
         print(response)
 
+    def answer_dataset(
+        self,
+        student_search_results_path: str,
+        save_directory: str = "data/output/search_results_and_answer",
+        max_new_tokens: int = 1000,
+    ) -> None:
+        """Generate answers for a saved set of search results."""
+        if max_new_tokens <= 0:
+            print("ERROR: max_new_tokens must be a positive integer")
+            return
 
+        try:
+            with open(student_search_results_path, encoding="utf-8") as f:
+                search_results = StudentSearchResults.model_validate(
+                    json.load(f)
+                )
+        except (OSError, json.JSONDecodeError, ValidationError) as e:
+            print(f"ERROR: Failed to load search results — {e}")
+            return
+
+        generator: Generator | None = None
+        answered_questions: list[MinimalAnswer] = []
+
+        for item in tqdm(search_results.search_results, desc="Answering"):
+            context_sources: list[RetrievedSource] = []
+            for source in item.retrieved_sources:
+                try:
+                    source_text = Path(source.file_path).read_text(
+                        encoding="utf-8",
+                        errors="ignore",
+                    )
+                except OSError as e:
+                    print(f"WARNING: Could not read {source.file_path} — {e}")
+                    continue
+
+                start = source.first_character_index
+                end = source.last_character_index
+                if start < 0 or end < start or end > len(source_text):
+                    print(
+                        "WARNING: Invalid source range for "
+                        f"{source.file_path} [{start}:{end}]"
+                    )
+                    continue
+
+                context_sources.append(RetrievedSource(
+                    **source.model_dump(),
+                    content=source_text[start:end],
+                    score=0.0,
+                ))
+
+            if context_sources:
+                try:
+                    if generator is None:
+                        generator = Generator()
+                    answer_text = generator.answer(
+                        item.question,
+                        context_sources,
+                        max_new_tokens=max_new_tokens,
+                    )
+                except Exception as e:
+                    print(
+                        f"ERROR: Failed to generate answer for "
+                        f"{item.question_id} — {e}"
+                    )
+                    return
+            else:
+                answer_text = "No readable source context was found."
+
+            answered_questions.append(MinimalAnswer(
+                question_id=item.question_id,
+                question=item.question,
+                retrieved_sources=item.retrieved_sources,
+                answer=answer_text,
+            ))
+
+        output = StudentSearchResultsAndAnswer(
+            search_results=answered_questions,
+            k=search_results.k,
+        )
+        output_path = Path(save_directory)
+        try:
+            output_path.mkdir(parents=True, exist_ok=True)
+            result_path = output_path / Path(student_search_results_path).name
+            result_path.write_text(
+                output.model_dump_json(indent=2),
+                encoding="utf-8",
+            )
+        except OSError as e:
+            print(f"ERROR: Failed to save answers — {e}")
+            return
+
+        print(f"Saved student_search_results_and_answer to {result_path}")
+
+    def evaluate(
+        self,
+        student_search_results_path: str,
+        dataset_path: str,
+    ) -> None:
+        """Report recall@k against an answered-question dataset."""
+        try:
+            with open(student_search_results_path, encoding="utf-8") as f:
+                student_results = StudentSearchResults.model_validate(
+                    json.load(f)
+                )
+            with open(dataset_path, encoding="utf-8") as f:
+                dataset = RagDataset.model_validate(json.load(f))
+        except (OSError, json.JSONDecodeError, ValidationError) as e:
+            print(f"ERROR: Failed to load evaluation data — {e}")
+            return
+
+        if not dataset.rag_questions:
+            print("ERROR: Ground-truth dataset contains no questions")
+            return
+
+        if any(
+            not isinstance(question, AnsweredQuestion)
+            for question in dataset.rag_questions
+        ):
+            print(
+                "ERROR: Ground-truth dataset",
+                "must contain answered questions"
+            )
+            return
+
+        student_by_id = {
+            result.question_id: result
+            for result in student_results.search_results
+        }
+        scores: dict[int, list[float]] = {
+            k: [] for k in (1, 3, 5, 10)
+        }
+
+        for question in tqdm(dataset.rag_questions, desc="Evaluating"):
+            if not isinstance(question, AnsweredQuestion):
+                continue
+            result = student_by_id.get(question.question_id)
+            retrieved_sources = (
+                [source.model_dump() for source in result.retrieved_sources]
+                if result is not None else []
+            )
+            correct_sources = [
+                source.model_dump() for source in question.sources
+            ]
+            for k in scores:
+                scores[k].append(
+                    compute_recall(correct_sources, retrieved_sources, k)
+                )
+
+        print("Evaluation Results")
+        print("=" * 40)
+        for k, question_scores in scores.items():
+            average = sum(question_scores) / len(question_scores)
+            print(f"Recall@{k}: {average:.3f}")

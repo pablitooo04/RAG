@@ -12,6 +12,19 @@ class MinimalSource(BaseModel):
     last_character_index: int
 
 
+class IndexedChunk(MinimalSource):
+    """A source span and its text as stored in the search index."""
+
+    content: str
+
+
+class RetrievedSource(MinimalSource):
+    """A retrieved source with the text and score used by generation."""
+
+    content: str
+    score: float
+
+
 class UnansweredQuestion(BaseModel):
     """A question without a known answer yet."""
 
@@ -53,10 +66,11 @@ class StudentSearchResults(BaseModel):
     k: int
 
 
-class StudentSearchResultsAndAnswer(StudentSearchResults):
+class StudentSearchResultsAndAnswer(BaseModel):
     """A full set of search results and answers for a dataset."""
 
     search_results: List[MinimalAnswer]
+    k: int
 
 
 if __name__ == "__main__":

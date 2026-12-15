@@ -1,7 +1,11 @@
 import json
 from pathlib import Path
+from typing import Any
 
-import bm25s
+import bm25s  # type: ignore[import-untyped]
+from pydantic import TypeAdapter
+
+from .models import IndexedChunk, RetrievedSource
 
 
 class Search:
@@ -15,7 +19,7 @@ class Search:
         """
         self.index_dir = Path(index_dir)
         self.retriever: bm25s.BM25 | None = None
-        self.chunks: list[dict[str, object]] = []
+        self.chunks: list[IndexedChunk] = []
 
     def load(self) -> None:
         """Load the persisted BM25 index and chunk metadata.
@@ -38,9 +42,11 @@ class Search:
 
         self.retriever = bm25s.BM25.load(str(bm25_path), load_corpus=False)
         with open(chunks_path, encoding="utf-8") as f:
-            self.chunks = json.load(f)
+            self.chunks = TypeAdapter(list[IndexedChunk]).validate_python(
+                json.load(f)
+            )
 
-    def tokenize_query(self, query: str):
+    def tokenize_query(self, query: str) -> Any:
         """Tokenize a search query the same way the
         corpus was tokenized.
 
@@ -52,7 +58,7 @@ class Search:
         """
         return bm25s.tokenize(query, stopwords="en")
 
-    def search(self, query: str, k: int = 10) -> list[dict[str, object]]:
+    def search(self, query: str, k: int = 10) -> list[RetrievedSource]:
         """Search the indexed chunks for a query.
 
         Args:
@@ -60,8 +66,8 @@ class Search:
             k: Number of top results to return.
 
         Returns:
-            A list of dictionaries with file_path, character offsets,
-            content and score for each result.
+            Retrieved source models with file path, character offsets,
+            content and score.
 
         Raises:
             ValueError: If load() has not been called yet.
@@ -73,17 +79,17 @@ class Search:
         k = min(k, len(self.chunks))
         indices, scores = self.retriever.retrieve(query_tokens, k=k)
 
-        results = []
+        results: list[RetrievedSource] = []
         for idx, score in zip(indices[0], scores[0]):
             chunk = self.chunks[int(idx)]
             results.append(
-                {
-                    "file_path": chunk["file_path"],
-                    "first_character_index": chunk["first_character_index"],
-                    "last_character_index": chunk["last_character_index"],
-                    "content": chunk["content"],
-                    "score": float(score),
-                }
+                RetrievedSource(
+                    file_path=chunk.file_path,
+                    first_character_index=chunk.first_character_index,
+                    last_character_index=chunk.last_character_index,
+                    content=chunk.content,
+                    score=float(score),
+                )
             )
 
         return results
